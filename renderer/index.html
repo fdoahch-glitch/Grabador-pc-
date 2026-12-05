@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; worker-src blob:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>Grabador PC</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Paso 1: elegir formato -->
+  <section id="view-format">
+    <h1>¿Qué quieres grabar?</h1>
+    <p class="lead">Elige el formato de salida. Se guarda en MP4.</p>
+    <div id="cards"></div>
+  </section>
+
+  <!-- Paso 2: fuente, encuadre y grabación -->
+  <section id="view-main" hidden>
+    <header>
+      <button id="back" class="ghost">← Cambiar formato</button>
+      <span id="badge" class="badge"></span>
+    </header>
+
+    <div class="layout">
+      <aside>
+        <h3>1 · Qué grabar</h3>
+        <div class="tabs">
+          <button class="tab active" data-tab="screen">Pantallas</button>
+          <button class="tab" data-tab="window">Ventanas</button>
+          <button id="refresh" class="ghost small" title="Actualizar lista">↻</button>
+        </div>
+        <div id="sources"></div>
+        <p class="hint" id="tabhint"></p>
+
+        <h3>2 · Audio</h3>
+        <label class="check"><input type="checkbox" id="sys" checked> Sonido del PC</label>
+        <label class="check"><input type="checkbox" id="mic"> Micrófono</label>
+        <select id="micdev" hidden></select>
+
+        <h3>3 · Calidad</h3>
+        <div class="row"><span>Cuadros por segundo</span>
+          <select id="fps"><option value="60">60 fps</option><option value="30" selected>30 fps</option></select>
+        </div>
+        <div class="row" id="res-row"><span>Resolución</span>
+          <select id="res"><option value="social">Estándar de la red</option><option value="native">Nativa (máx. nitidez)</option></select>
+        </div>
+        <label class="check"><input type="checkbox" id="minimize" checked> Minimizar este programa al grabar</label>
+      </aside>
+
+      <main>
+        <div id="stage">
+          <canvas id="preview"></canvas>
+          <p id="empty">Elige una pantalla o ventana a la izquierda</p>
+        </div>
+        <p class="hint" id="info"></p>
+        <div class="controls">
+          <button id="rec" class="record" disabled>● Grabar</button>
+          <span id="timer"></span>
+          <span class="hint">Atajo para iniciar/detener: Ctrl + Shift + R</span>
+        </div>
+      </main>
+    </div>
+  </section>
+
+  <video id="video" muted playsinline></video>
+  <div id="toast" hidden></div>
+  <script src="renderer.js"></script>
+</body>
+</html>
