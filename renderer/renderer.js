@@ -15,7 +15,7 @@ const pctx = pv.getContext('2d');
 const state = {
   format: null, tab: 'screen', sources: [], sourceId: null, stream: null,
   rect: { x: 0, y: 0, w: 1, h: 1 }, // fracciones del cuadro capturado
-  recording: false, scale: 1,
+  recording: false, scale: 1, settings: { outputDir: '', bitrateMbps: 16, quality: 'high', encoder: 'auto' },
 };
 let drag = null;
 let rec = null;
@@ -55,8 +55,9 @@ function buildCards() {
   });
 }
 
-function chooseFormat(key) {
+async function chooseFormat(key) {
   state.format = FORMATS[key];
+  await loadSettings();
   $('#view-format').hidden = true;
   $('#view-main').hidden = false;
   $('#badge').textContent = state.format.label + (state.format.ratio ? ' · ' + (state.format.ratio < 1 ? '9:16' : '16:9') : '');
@@ -364,7 +365,7 @@ async function startRec() {
   }
 
   const mime = pickMime();
-  const bps = clamp(W * H * fps * 0.2, 8e6, 60e6);
+  const bps = clamp((Number(state.settings.bitrateMbps) || 16) * 1e6, 2e6, 100e6);
   const recorder = new MediaRecorder(outStream, { mimeType: mime, videoBitsPerSecond: bps, audioBitsPerSecond: 256000 });
   let chain = Promise.resolve();
   recorder.ondataavailable = (e) => {
@@ -378,7 +379,7 @@ async function startRec() {
     toast('Procesando MP4…');
     const res = await window.api.recFinish({ mime, fps });
     window.api.restore();
-    if (res.ok) toast('Grabación guardada', { label: 'Mostrar en carpeta', fn: () => window.api.showInFolder(res.path) });
+    if (res.ok) toast('Grabación guardada · codificador ' + (res.encoder || 'automático'), { label: 'Mostrar en carpeta', fn: () => window.api.showInFolder(res.path) });
     else toast(res.error || 'Error al guardar', res.path ? { label: 'Mostrar', fn: () => window.api.showInFolder(res.path) } : null);
   };
 
@@ -416,3 +417,49 @@ window.api.onHotkey(() => {
 });
 
 buildCards();
+
+/* ---------- configuración persistente ---------- */
+async function loadSettings() {
+  try {
+    state.settings = await window.api.getSettings();
+    if ($('#fps')) $('#fps').value = $('#fps').value || '30';
+    syncSettingsForm();
+  } catch (e) { toast('No se pudieron cargar los ajustes'); }
+}
+function syncSettingsForm() {
+  $('#save-folder').textContent = state.settings.outputDir || 'Videos / Grabador PC (predeterminado)';
+  $('#bitrate').value = state.settings.bitrateMbps || 16;
+  $('#quality').value = state.settings.quality || 'high';
+  $('#encoder').value = state.settings.encoder || 'auto';
+}
+async function openSettings() {
+  if (state.recording) return toast('Detén la grabación antes de cambiar la configuración');
+  await loadSettings();
+  $('#settings-modal').hidden = false;
+  try {
+    const encoders = await window.api.listEncoders();
+    const labels = { h264_amf: 'AMD AMF', h264_nvenc: 'NVIDIA NVENC', h264_qsv: 'Intel Quick Sync', libx264: 'CPU x264' };
+    $('#encoder-info').textContent = encoders.length ? 'Disponibles en FFmpeg: ' + encoders.map(x => labels[x] || x).join(', ') : 'No se detectaron codificadores; se usará CPU si está disponible.';
+  } catch (_) { $('#encoder-info').textContent = 'No se pudo consultar FFmpeg.'; }
+}
+$('#settings-open').onclick = openSettings;
+$('#settings-close').onclick = () => { $('#settings-modal').hidden = true; };
+$('#settings-cancel').onclick = () => { syncSettingsForm(); $('#settings-modal').hidden = true; };
+$('#choose-folder').onclick = async () => {
+  const folder = await window.api.chooseFolder();
+  if (folder) { state.settings.outputDir = folder; $('#save-folder').textContent = folder; }
+};
+$('#settings-save').onclick = async () => {
+  const value = {
+    outputDir: state.settings.outputDir || '',
+    bitrateMbps: Number($('#bitrate').value),
+    quality: $('#quality').value,
+    encoder: $('#encoder').value,
+  };
+  try {
+    state.settings = await window.api.saveSettings(value);
+    $('#settings-modal').hidden = true;
+    toast('Configuración guardada');
+  } catch (e) { toast('No se pudo guardar la configuración'); }
+};
+loadSettings();
