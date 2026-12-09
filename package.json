@@ -1,14 +1,16 @@
 {
   "name": "grabador-pc",
-  "version": "0.1.0",
-  "description": "Grabador de pantalla del PC en MP4 de alta calidad, con formatos para redes sociales (9:16 Instagram/TikTok, 16:9 YouTube).",
+  "version": "0.2.0",
+  "description": "Grabador de pantalla para Windows con codificación por hardware y ajustes de calidad.",
   "main": "main.js",
   "author": "Atrapa Cuentos",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
     "test": "node test/smoke.js",
-    "dist": "electron-builder --win portable --publish never"
+    "dist": "electron-builder --win nsis portable --publish never",
+    "dist:installer": "electron-builder --win nsis --publish never",
+    "dist:portable": "electron-builder --win portable --publish never"
   },
   "dependencies": {
     "ffmpeg-static": "^5.2.0"
@@ -32,9 +34,21 @@
     ],
     "win": {
       "target": [
+        "nsis",
         "portable"
-      ],
-      "artifactName": "Grabador-PC-${version}.${ext}"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Grabador PC",
+      "artifactName": "Grabador-PC-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Grabador-PC-Portable-${version}.${ext}"
     }
   }
 }

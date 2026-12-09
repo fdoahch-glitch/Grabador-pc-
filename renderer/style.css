@@ -51,3 +51,18 @@ main { flex: 1; display: flex; flex-direction: column; padding: 14px 18px; min-w
 #video { position: fixed; left: 0; top: 0; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
 #toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: #2b3038; padding: 10px 16px; border-radius: 10px; display: flex; gap: 12px; align-items: center; box-shadow: 0 6px 24px #0008; }
 #toast button { background: #ff6b3d; border: 0; border-radius: 8px; padding: 5px 12px; color: #14161a; font-weight: 600; }
+
+.settings-button { margin-left: auto; }
+.modal { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 24px; background: #000b; }
+.settings-panel { width: min(560px, 100%); max-height: 90vh; overflow: auto; padding: 24px; border: 1px solid #3b424d; border-radius: 16px; background: #1a1e24; box-shadow: 0 18px 60px #000a; }
+.settings-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.settings-head h2 { margin: 0; font-size: 22px; }
+.settings-panel h3 { margin: 22px 0 10px; color: #ff9a78; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; }
+.folder-row { display: flex; align-items: center; gap: 12px; }
+.folder-row span { flex: 1; min-width: 0; overflow-wrap: anywhere; color: #c5cbd3; }
+.setting-label { display: block; margin: 12px 0 6px; color: #c5cbd3; }
+.settings-panel input, .settings-panel select { width: 100%; background: #101318; border: 1px solid #39414c; border-radius: 8px; padding: 10px; color: #f2f4f7; }
+.settings-panel .hint { line-height: 1.5; }
+.settings-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
+.primary { border: 0; border-radius: 8px; padding: 10px 16px; background: #ff6b3d; color: #14161a; font-weight: 700; }
+@media (max-width: 900px) { #cards { grid-template-columns: repeat(2, minmax(150px, 220px)); } .settings-button { margin-left: 0; } }

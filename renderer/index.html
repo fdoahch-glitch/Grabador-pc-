@@ -19,6 +19,7 @@
     <header>
       <button id="back" class="ghost">← Cambiar formato</button>
       <span id="badge" class="badge"></span>
+      <button id="settings-open" class="ghost settings-button">⚙ Configuración</button>
     </header>
 
     <div class="layout">
@@ -62,6 +63,18 @@
     </div>
   </section>
 
+  <section id="settings-modal" class="modal" hidden>
+    <div class="settings-panel">
+      <div class="settings-head"><div><h2>Configuración de grabación</h2><p class="hint">Calidad, codificador y carpeta de destino</p></div><button id="settings-close" class="ghost" aria-label="Cerrar">✕</button></div>
+      <h3>Guardado</h3><div class="folder-row"><span id="save-folder">Videos / Grabador PC (predeterminado)</span><button id="choose-folder" class="ghost">Elegir carpeta</button></div>
+      <h3>Calidad de vídeo</h3><label class="setting-label" for="bitrate">Bitrate de vídeo (Mbps)</label><input id="bitrate" type="number" min="2" max="100" step="1" value="16">
+      <p class="hint">Orientativo: 8–12 Mbps para 1080p, 16–25 Mbps para 1440p y 30–50 Mbps para 4K. El resultado depende de los FPS y del contenido.</p>
+      <label class="setting-label" for="quality">Perfil de codificación</label><select id="quality"><option value="balanced">Equilibrado</option><option value="high">Alta calidad</option><option value="ultra">Máxima calidad (más lento)</option></select>
+      <h3>Codificador de vídeo</h3><select id="encoder"><option value="auto">Automático (recomendado)</option><option value="h264_amf">AMD AMF</option><option value="h264_nvenc">NVIDIA NVENC</option><option value="h264_qsv">Intel Quick Sync</option><option value="libx264">CPU x264</option></select>
+      <p id="encoder-info" class="hint">Detectando codificadores disponibles…</p>
+      <div class="settings-actions"><button id="settings-cancel" class="ghost">Cancelar</button><button id="settings-save" class="primary">Guardar configuración</button></div>
+    </div>
+  </section>
   <video id="video" muted playsinline></video>
   <div id="toast" hidden></div>
   <script src="renderer.js"></script>
