@@ -1,154 +1,32 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, desktopCapturer, session, globalShortcut, shell } = require('electron');
-const path = require('path');
-const fs = require('fs');
-const os = require('os');
+const { app, BrowserWindow, ipcMain, desktopCapturer, session, globalShortcut, shell, dialog } = require('electron');
+const path = require('path'), fs = require('fs'), os = require('os');
 const { spawn } = require('child_process');
-
-// Que la grabación no se congele cuando la ventana del programa está minimizada o tapada.
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
-
-let win = null;
-let chosenSourceId = null;
-let wantSystemAudio = true;
-let rec = null; // { tmp, stream }
-
-function ffmpegPath() {
-  return require('ffmpeg-static').replace('app.asar', 'app.asar.unpacked');
-}
-
-function createWindow() {
-  win = new BrowserWindow({
-    width: 1200,
-    height: 780,
-    minWidth: 980,
-    minHeight: 640,
-    backgroundColor: '#14161a',
-    autoHideMenuBar: true,
-    title: 'Grabador PC',
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      backgroundThrottling: false,
-    },
-  });
-  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-}
-
-function setupSession() {
-  const ses = session.defaultSession;
-  ses.setPermissionRequestHandler((_wc, permission, cb) => cb(['media', 'display-capture'].includes(permission)));
-  ses.setPermissionCheckHandler((_wc, permission) => ['media', 'display-capture'].includes(permission));
-  // getDisplayMedia() usa la fuente elegida en la interfaz (sin diálogo del sistema).
-  ses.setDisplayMediaRequestHandler(async (_request, callback) => {
-    try {
-      const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } });
-      const src = sources.find((s) => s.id === chosenSourceId);
-      if (!src) return callback({});
-      const result = { video: src };
-      if (wantSystemAudio && process.platform === 'win32') result.audio = 'loopback';
-      callback(result);
-    } catch (e) {
-      callback({});
-    }
-  });
-}
-
-ipcMain.handle('sources:list', async () => {
-  const own = win && !win.isDestroyed() ? win.getMediaSourceId() : null;
-  const sources = await desktopCapturer.getSources({
-    types: ['screen', 'window'],
-    thumbnailSize: { width: 360, height: 202 },
-    fetchWindowIcons: true,
-  });
-  return sources
-    .filter((s) => s.id !== own && s.name)
-    .map((s) => ({
-      id: s.id,
-      name: s.name,
-      type: s.id.startsWith('screen') ? 'screen' : 'window',
-      thumb: s.thumbnail.isEmpty() ? '' : s.thumbnail.toDataURL(),
-    }));
-});
-
-ipcMain.handle('source:set', (_e, id, systemAudio) => {
-  chosenSourceId = id;
-  wantSystemAudio = !!systemAudio;
-  return true;
-});
-
-ipcMain.handle('rec:start', () => {
-  const tmp = path.join(os.tmpdir(), `grabador-pc-${Date.now()}.tmp`);
-  rec = { tmp, stream: fs.createWriteStream(tmp) };
-  return true;
-});
-
-ipcMain.on('rec:chunk', (_e, buf) => {
-  if (rec) rec.stream.write(Buffer.from(buf));
-});
-
-function runFfmpeg(args) {
-  return new Promise((resolve) => {
-    const p = spawn(ffmpegPath(), args, { windowsHide: true });
-    let log = '';
-    p.stderr.on('data', (d) => { log += d.toString(); if (log.length > 4000) log = log.slice(-4000); });
-    p.on('error', (err) => resolve({ code: -1, log: String(err) }));
-    p.on('close', (code) => resolve({ code, log }));
-  });
-}
-
-function stamp() {
-  const d = new Date();
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
-}
-
-ipcMain.handle('rec:finish', async (_e, info) => {
-  if (!rec) return { ok: false, error: 'No había grabación activa' };
-  const { tmp, stream } = rec;
-  rec = null;
-  await new Promise((r) => stream.end(r));
-  const dir = path.join(app.getPath('videos'), 'Grabador PC');
-  fs.mkdirSync(dir, { recursive: true });
-  const out = path.join(dir, `grabacion-${stamp()}.mp4`);
-  const isMp4 = /mp4/i.test(info && info.mime || '');
-  const fps = String((info && info.fps) || 30);
-
-  const reencode = ['-y', '-i', tmp, '-c:v', 'libx264', '-preset', 'medium', '-crf', '14', '-pix_fmt', 'yuv420p', '-r', fps,
-    '-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart', out];
-  let res;
-  if (isMp4) {
-    // El navegador ya entregó H.264: solo se reempaqueta (sin pérdida de calidad).
-    res = await runFfmpeg(['-y', '-i', tmp, '-c', 'copy', '-movflags', '+faststart', out]);
-    if (res.code !== 0) res = await runFfmpeg(reencode);
-  } else {
-    res = await runFfmpeg(reencode);
-  }
-  if (res.code !== 0) {
-    // Se conserva el archivo original para no perder la grabación.
-    const raw = out.replace(/\.mp4$/, isMp4 ? '.mp4' : '.webm');
-    try { fs.copyFileSync(tmp, raw); fs.unlinkSync(tmp); } catch (_) { /* nada */ }
-    return { ok: false, error: 'No se pudo convertir a MP4. Se guardó el original.', path: raw, log: res.log };
-  }
-  try { fs.unlinkSync(tmp); } catch (_) { /* nada */ }
-  return { ok: true, path: out };
-});
-
-ipcMain.handle('shell:show', (_e, p) => { shell.showItemInFolder(p); return true; });
-ipcMain.handle('win:minimize', () => { if (win) win.minimize(); return true; });
-ipcMain.handle('win:restore', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } return true; });
-
-app.whenReady().then(() => {
-  setupSession();
-  createWindow();
-  // Atajo global para iniciar/detener aunque el programa esté minimizado.
-  globalShortcut.register('CommandOrControl+Shift+R', () => {
-    if (win && !win.isDestroyed()) win.webContents.send('hotkey:toggle');
-  });
-});
-
-app.on('will-quit', () => globalShortcut.unregisterAll());
-app.on('window-all-closed', () => app.quit());
+let win=null, chosenSourceId=null, wantSystemAudio=true, rec=null, cachedEncoders=null;
+const DEFAULT_SETTINGS={outputDir:'',bitrateMbps:16,quality:'high',encoder:'auto'};
+function ffmpegPath(){return require('ffmpeg-static').replace('app.asar','app.asar.unpacked');}
+function settingsPath(){return path.join(app.getPath('userData'),'settings.json');}
+function readSettings(){try{return {...DEFAULT_SETTINGS,...JSON.parse(fs.readFileSync(settingsPath(),'utf8'))};}catch(_){return {...DEFAULT_SETTINGS};}}
+function writeSettings(v){const s={outputDir:typeof v.outputDir==='string'?v.outputDir:'',bitrateMbps:Math.max(2,Math.min(100,Number(v.bitrateMbps)||16)),quality:['balanced','high','ultra'].includes(v.quality)?v.quality:'high',encoder:['auto','h264_amf','h264_nvenc','h264_qsv','libx264'].includes(v.encoder)?v.encoder:'auto'};fs.mkdirSync(path.dirname(settingsPath()),{recursive:true});fs.writeFileSync(settingsPath(),JSON.stringify(s,null,2));return s;}
+function createWindow(){win=new BrowserWindow({width:1200,height:780,minWidth:980,minHeight:640,backgroundColor:'#14161a',autoHideMenuBar:true,title:'Grabador PC',webPreferences:{preload:path.join(__dirname,'preload.js'),contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}});win.loadFile(path.join(__dirname,'renderer','index.html'));}
+function setupSession(){const ses=session.defaultSession;ses.setPermissionRequestHandler((_w,p,cb)=>cb(['media','display-capture'].includes(p)));ses.setPermissionCheckHandler((_w,p)=>['media','display-capture'].includes(p));ses.setDisplayMediaRequestHandler(async(_r,cb)=>{try{const ss=await desktopCapturer.getSources({types:['screen','window'],thumbnailSize:{width:0,height:0}});const src=ss.find(s=>s.id===chosenSourceId);if(!src)return cb({});const result={video:src};if(wantSystemAudio&&process.platform==='win32')result.audio='loopback';cb(result);}catch(_){cb({});}});}
+ipcMain.handle('sources:list',async()=>{const own=win&&!win.isDestroyed()?win.getMediaSourceId():null;const ss=await desktopCapturer.getSources({types:['screen','window'],thumbnailSize:{width:360,height:202},fetchWindowIcons:true});return ss.filter(s=>s.id!==own&&s.name).map(s=>({id:s.id,name:s.name,type:s.id.startsWith('screen')?'screen':'window',thumb:s.thumbnail.isEmpty()?'':s.thumbnail.toDataURL()}));});
+ipcMain.handle('source:set',(_e,id,a)=>{chosenSourceId=id;wantSystemAudio=!!a;return true;});
+ipcMain.handle('settings:get',()=>readSettings());
+ipcMain.handle('settings:save',(_e,v)=>writeSettings(v));
+ipcMain.handle('settings:choose-folder',async()=>{const r=await dialog.showOpenDialog(win,{title:'Elegir carpeta para las grabaciones',defaultPath:readSettings().outputDir||app.getPath('videos'),properties:['openDirectory','createDirectory']});return r.canceled||!r.filePaths[0]?null:r.filePaths[0];});
+async function detectEncoders(){if(cachedEncoders)return cachedEncoders;const output=await new Promise(resolve=>{const p=spawn(ffmpegPath(),['-hide_banner','-encoders'],{windowsHide:true});let s='';p.stdout.on('data',d=>s+=d);p.stderr.on('data',d=>s+=d);p.on('error',()=>resolve(''));p.on('close',()=>resolve(s));});cachedEncoders=['h264_amf','h264_nvenc','h264_qsv','libx264'].filter(n=>new RegExp('\\b'+n+'\\b').test(output));return cachedEncoders;}
+ipcMain.handle('encoder:list',()=>detectEncoders());
+ipcMain.handle('rec:start',()=>{const tmp=path.join(os.tmpdir(),'grabador-pc-'+Date.now()+'.tmp');rec={tmp,stream:fs.createWriteStream(tmp)};return true;});
+ipcMain.on('rec:chunk',(_e,b)=>{if(rec)rec.stream.write(Buffer.from(b));});
+function runFfmpeg(args){return new Promise(resolve=>{const p=spawn(ffmpegPath(),args,{windowsHide:true});let log='';p.stderr.on('data',d=>{log+=d.toString();if(log.length>5000)log=log.slice(-5000);});p.on('error',e=>resolve({code:-1,log:String(e)}));p.on('close',code=>resolve({code,log}));});}
+function stamp(){const d=new Date(),p=n=>String(n).padStart(2,'0');return d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'-'+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds());}
+ipcMain.handle('rec:finish',async(_e,info)=>{if(!rec)return{ok:false,error:'No había grabación activa'};const{tmp,stream}=rec;rec=null;await new Promise(r=>stream.end(r));const s=readSettings(),dir=s.outputDir&&fs.existsSync(s.outputDir)?s.outputDir:path.join(app.getPath('videos'),'Grabador PC');fs.mkdirSync(dir,{recursive:true});const out=path.join(dir,'grabacion-'+stamp()+'.mp4'),fps=String(Math.max(1,Math.min(120,Number(info&&info.fps)||30))),mb=Math.max(2,Math.min(100,Number(s.bitrateMbps)||16));const avail=await detectEncoders(),wanted=s.encoder==='auto'?['h264_amf','h264_nvenc','h264_qsv','libx264']:[s.encoder,'h264_amf','h264_nvenc','h264_qsv','libx264'],candidates=[...new Set(wanted.filter(n=>avail.includes(n)))];let res={code:-1,log:'No se detectó codificador H.264.'},used=null;for(const enc of candidates){const args=['-y','-i',tmp,'-map','0:v:0','-map','0:a?','-c:v',enc,'-b:v',mb+'M','-maxrate',Math.round(mb*1.5)+'M','-bufsize',(mb*2)+'M','-pix_fmt','yuv420p','-r',fps,'-c:a','aac','-b:a','256k','-movflags','+faststart',out];if(enc==='libx264')args.splice(args.indexOf('-pix_fmt'),0,'-preset',s.quality==='ultra'?'slow':s.quality==='balanced'?'veryfast':'medium');res=await runFfmpeg(args);if(res.code===0){used=enc;break;}}if(res.code!==0){const raw=out.replace(/\.mp4$/i,'.webm');try{fs.copyFileSync(tmp,raw);fs.unlinkSync(tmp);}catch(_){}return{ok:false,error:'No se pudo convertir a MP4. Se conservó la grabación original.',path:raw,log:res.log};}try{fs.unlinkSync(tmp);}catch(_){}return{ok:true,path:out,encoder:used};});
+ipcMain.handle('shell:show',(_e,p)=>{shell.showItemInFolder(p);return true;});
+ipcMain.handle('win:minimize',()=>{if(win)win.minimize();return true;});
+ipcMain.handle('win:restore',()=>{if(win){if(win.isMinimized())win.restore();win.focus();}return true;});
+app.whenReady().then(()=>{setupSession();createWindow();globalShortcut.register('CommandOrControl+Shift+R',()=>{if(win&&!win.isDestroyed())win.webContents.send('hotkey:toggle');});});
+app.on('will-quit',()=>globalShortcut.unregisterAll());app.on('window-all-closed',()=>app.quit());
